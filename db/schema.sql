@@ -1,0 +1,144 @@
+CREATE DATABASE IF NOT EXISTS flowroute_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE flowroute_demo;
+
+CREATE TABLE workflow_templates (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(160) NOT NULL UNIQUE,
+  description TEXT,
+  default_queue VARCHAR(120) NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE intake_forms (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  workflow_template_id BIGINT NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  fields_json JSON NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_forms_workflow FOREIGN KEY (workflow_template_id) REFERENCES workflow_templates(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE form_fields (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  intake_form_id BIGINT NOT NULL,
+  field_key VARCHAR(100) NOT NULL,
+  label VARCHAR(160) NOT NULL,
+  field_type VARCHAR(60) NOT NULL,
+  required BOOLEAN NOT NULL DEFAULT FALSE,
+  options_json JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_form_fields_form FOREIGN KEY (intake_form_id) REFERENCES intake_forms(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE tasks (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  workflow_template_id BIGINT NOT NULL,
+  title VARCHAR(220) NOT NULL,
+  requester_name VARCHAR(160) NOT NULL,
+  requester_email VARCHAR(220),
+  priority VARCHAR(40) NOT NULL DEFAULT 'normal',
+  status VARCHAR(40) NOT NULL DEFAULT 'new',
+  queue VARCHAR(120) NOT NULL,
+  assignee VARCHAR(160),
+  due_at TIMESTAMP NULL,
+  form_data JSON NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_tasks_workflow FOREIGN KEY (workflow_template_id) REFERENCES workflow_templates(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE task_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_id BIGINT NOT NULL,
+  event_type VARCHAR(80) NOT NULL,
+  message TEXT NOT NULL,
+  metadata JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_task_events_task FOREIGN KEY (task_id) REFERENCES tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE routing_rules (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(160) NOT NULL,
+  workflow_template_id BIGINT NULL,
+  field_name VARCHAR(100) NOT NULL,
+  operator VARCHAR(40) NOT NULL,
+  compare_value VARCHAR(220) NOT NULL,
+  target_queue VARCHAR(120) NOT NULL,
+  priority INT NOT NULL DEFAULT 100,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_routing_workflow FOREIGN KEY (workflow_template_id) REFERENCES workflow_templates(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE reminders (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_id BIGINT NOT NULL,
+  remind_at TIMESTAMP NOT NULL,
+  message TEXT NOT NULL,
+  sent BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_reminders_task FOREIGN KEY (task_id) REFERENCES tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE automation_rules (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(160) NOT NULL,
+  event_type VARCHAR(80) NOT NULL,
+  action_type VARCHAR(40) NOT NULL,
+  target VARCHAR(500) NOT NULL,
+  config JSON NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE automation_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  automation_rule_id BIGINT NULL,
+  task_id BIGINT NULL,
+  action_type VARCHAR(40) NOT NULL,
+  status VARCHAR(40) NOT NULL,
+  message TEXT NOT NULL,
+  payload JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_automation_logs_rule FOREIGN KEY (automation_rule_id) REFERENCES automation_rules(id),
+  CONSTRAINT fk_automation_logs_task FOREIGN KEY (task_id) REFERENCES tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE webhook_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  automation_log_id BIGINT NULL,
+  url VARCHAR(500) NOT NULL,
+  method VARCHAR(20) NOT NULL DEFAULT 'POST',
+  status VARCHAR(40) NOT NULL,
+  response_code INT NULL,
+  request_payload JSON NULL,
+  response_body TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_webhook_log FOREIGN KEY (automation_log_id) REFERENCES automation_logs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE email_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  automation_log_id BIGINT NULL,
+  recipient VARCHAR(220) NOT NULL,
+  subject VARCHAR(220) NOT NULL,
+  status VARCHAR(40) NOT NULL,
+  body_preview TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_email_log FOREIGN KEY (automation_log_id) REFERENCES automation_logs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE report_snapshots (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  report_name VARCHAR(120) NOT NULL,
+  snapshot_data JSON NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
